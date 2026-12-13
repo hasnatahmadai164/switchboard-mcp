@@ -1,20 +1,19 @@
 # Switchboard
 
-A production-grade remote MCP (Model Context Protocol) server exposing five business-tool integrations — Postgres, Pinecone, Google Sheets, Gmail, and Google Calendar — as a single, reusable service. Standalone and general-purpose, not built for any one company.
+Switchboard is a remote MCP (Model Context Protocol) server that puts five business tools behind one service: Postgres, Pinecone, Google Sheets, Gmail and Google Calendar. 
 
-## What makes this different from a typical MCP tutorial server
+## Design choices
 
-- **Remote, over Streamable HTTP** — not a local stdio script.
-- **OAuth 2.1 protects it.** The server is a pure resource server, validating bearer tokens issued by a real external identity provider (Auth0). It never handles login or issues tokens itself.
-- **Stateless auth.** Access tokens are JWTs, validated locally against the identity provider's public JWKS — no server-side session store needed.
-- **Every tool carries real MCP annotations** (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), so a calling agent can reason about risk before invoking anything.
-- **Tools are curated, higher-level operations** — not raw 1:1 wraps of each API's endpoints.
-- **MCP Resources and Prompts are both implemented** — the two primitives most toy servers skip entirely.
-- **Defense in depth on the SQL path**: parameterized queries, least-privilege database roles, and an independent statement-shape guard — three layers, not one.
-- **A real pytest suite and CI**, not just a linter.
-- **A real LangGraph client** proving the server works end to end with an actual agentic task.
+- It runs remotely over Streamable HTTP. It is not a local stdio script.
+- Auth is OAuth 2.1. The server only checks bearer tokens issued by an outside identity provider (Auth0). It never handles login or issues tokens itself.
+- Access tokens are JWTs, checked locally against the provider's public JWKS, so there is no session store to run.
+- Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), so a calling agent can judge the risk before it invokes anything.
+- Tools are higher-level operations, not one-to-one wrappers around each API's endpoints.
+- Resources and prompts are implemented as well as tools. Most example servers skip them.
+- SQL has three layers of protection: parameterized queries, least-privilege database roles, and a separate statement-shape guard.
+- There is a pytest suite and CI, plus a LangGraph client in `client/` that runs an agentic task against the live server from start to finish.
 
-See [`docs/architecture.md`](docs/architecture.md) for the full design, including a request-flow diagram, and [`docs/requirements.md`](docs/requirements.md) for the complete functional and non-functional requirements this was built against.
+[`docs/architecture.md`](docs/architecture.md) has the full design and a request-flow diagram. [`docs/requirements.md`](docs/requirements.md) has the functional and non-functional requirements I built against.
 
 ## Tools
 
@@ -26,15 +25,15 @@ See [`docs/architecture.md`](docs/architecture.md) for the full design, includin
 | Gmail | `search_emails`, `read_email`, `create_draft`, `send_email` |
 | Google Calendar | `list_events`, `check_availability`, `create_event` |
 
-Plus `ping` and `whoami` for connectivity and auth verification.
+There are also `ping` and `whoami`, for checking connectivity and auth.
 
-**Resources:** `switchboard://postgres/schema` (live DB schema), `switchboard://calendar/upcoming` (next 7 days of events).
+Resources: `switchboard://postgres/schema` (the live database schema) and `switchboard://calendar/upcoming` (events for the next 7 days).
 
-**Prompts:** `draft_follow_up_email`, `summarize_week_events`.
+Prompts: `draft_follow_up_email` and `summarize_week_events`.
 
-## Running this project
+## Running it
 
-No cloud deployment — this stops at a working local Docker Compose setup, built with production-grade methodology throughout (real OAuth, real security posture, real tests) even though it never leaves your machine.
+This stops at a working local Docker Compose setup. I still built it the way I'd build something deployed, with OAuth, locked-down database roles and tests. The commands below are PowerShell.
 
 ### 1. Clone and configure
 
@@ -44,21 +43,22 @@ cd switchboard-mcp
 Copy-Item .env.example .env
 ```
 
-Fill in `.env` — see `.env.example` for what each variable is and where to get it. You'll need:
-- An **Auth0** tenant (API + Machine-to-Machine application) — see `docs/architecture.md` for the auth model.
-- Postgres credentials of your own choosing (the server provisions these roles itself on first boot — see `db/init/`).
-- A **Pinecone** API key.
-- Google OAuth credentials, minted once via `python scripts/google_oauth_setup.py` (see that script's docstring).
+Fill in `.env`. `.env.example` explains each variable and where to get it. You'll need:
 
-### 2. Run it
+- An Auth0 tenant with an API and a Machine-to-Machine application. `docs/architecture.md` explains the auth model.
+- Postgres credentials of your own choosing. The server creates the roles itself on first boot (see `db/init/`).
+- A Pinecone API key.
+- Google OAuth credentials, created once with `python scripts/google_oauth_setup.py` (the script's docstring explains how).
+
+### 2. Start it
 
 ```powershell
 docker compose up --build
 ```
 
-This brings up the server alongside a local Postgres container seeded with demo data.
+This starts the server next to a local Postgres container seeded with demo data.
 
-### 3. Test it
+### 3. Run the tests
 
 ```powershell
 pip install -e .
@@ -66,14 +66,14 @@ pip install -r requirements-dev.txt
 pytest tests/ -v
 ```
 
-For manually exercising the running server, `scripts/call-tool.ps1` wraps the MCP Inspector CLI:
+To poke at the running server by hand, `scripts/call-tool.ps1` wraps the MCP Inspector CLI:
 
 ```powershell
-$env:SWITCHBOARD_TOKEN = "..."  # see scripts/ for how to mint one
+$env:SWITCHBOARD_TOKEN = "..."  # see scripts/ for how to get one
 .\scripts\call-tool.ps1 -ToolName list_tables
 ```
 
-### 4. Run the real agent
+### 4. Try the agent
 
 ```powershell
 cd client
@@ -84,31 +84,31 @@ Copy-Item .env.example .env   # fill it in
 python agent.py
 ```
 
-This runs a real LangGraph agent against the live server — checking calendar availability, drafting a follow-up email, and logging the outcome to a Google Sheet.
+This runs a LangGraph agent against the live server. It checks calendar availability, drafts a follow-up email and logs the outcome to a Google Sheet.
 
-## Security posture
+## Security
 
-- Postgres: parameterized queries only, enforced in code; the read path runs under a database role with no write permissions; a SQL statement-shape guard is a third, independent layer.
-- Every tool output is treated as untrusted content before it re-enters a calling agent's context.
-- Least-privilege credentials per integration — no single credential has broad access across every tool.
+- Postgres: queries are parameterized, and the code enforces it. The read path runs under a database role with no write permissions, and the statement-shape guard is a third, independent layer.
+- Every tool output is treated as untrusted before it goes back into the calling agent's context.
+- Each integration gets its own least-privilege credentials, so no single credential can reach every tool.
 
 ## CI
 
-GitHub Actions runs linting (`ruff`), the pytest suite, an import-cleanliness check against the real entrypoint, and a Docker build check on every push.
+On every push, GitHub Actions runs `ruff`, the pytest suite, an import check against the actual entrypoint, and a Docker build check.
 
 ## Repo structure
 
 ```
 switchboard-mcp/
 ├── src/switchboard/
-│   ├── server.py              # entry point; registers every tool/resource/prompt
+│   ├── server.py              # entry point; registers every tool, resource and prompt
 │   ├── auth/                  # Auth0 token validation, scopes
 │   ├── core/                  # config, lifespan (connection pools), Google credentials
 │   ├── tools/                 # one module per integration
 │   ├── resources/
 │   ├── prompts/
 │   └── security/              # SQL guard
-├── client/                    # LangGraph agent, proves the server end to end
+├── client/                    # LangGraph agent that exercises the server end to end
 ├── db/init/                   # schema, seed data, role provisioning
 ├── tests/
 ├── scripts/                   # setup and manual-testing helpers
@@ -118,4 +118,4 @@ switchboard-mcp/
 
 ## License
 
-MIT — see `LICENSE`.
+MIT. See `LICENSE`.
